@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import numpy as np
-from harmony_engine import NAMES, SUFFIX, TEMPLATES, rank_saliences, pooled_chroma
+from harmony_engine import NAMES, SUFFIX, TEMPLATES, rank_audio_saliences, pooled_chroma
 from chord_display_cleanup import stabilize
 from harmonic_context import enrich, key_hypotheses, bass_track, CONFIG
 from chord_presentation import prepare, CONFIG as PRESENTATION_CONFIG
@@ -17,7 +17,7 @@ def predictions(grid, frames, queries, width):
     sal = np.zeros((len(queries), 12))
     if np.any(valid):
         sal[valid] = pooled_chroma(grid, frames, queries[valid], width)
-    scores, order, usable = rank_saliences(sal)
+    scores, order, usable = rank_audio_saliences(sal, grid, frames, queries, width)
     rows = []
     for i in range(len(queries)):
         top = (
@@ -28,6 +28,7 @@ def predictions(grid, frames, queries, width):
                     capo1_shape=NAMES[(TEMPLATES[j]['root_pc'] - 1) % 12] + SUFFIX.get(TEMPLATES[j]['quality'], TEMPLATES[j]['quality']),
                 )
                 for j in order[i, :3]
+                if np.isfinite(scores[i, j])
             ]
             if usable[i]
             else []
