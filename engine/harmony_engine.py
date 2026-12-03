@@ -23,6 +23,9 @@ TEMPLATES = sorted([dict(root_pc=root, quality=quality, pcs=sorted({(root + i) %
                      for root in range(12) for quality, intervals in QUALITIES.items()],
                     key=lambda c: (c['root_pc'], c['quality']))
 
+ARPEGGIO_WINDOW_S = 0.8
+POWER_CHORD_MIN_S = 0.25
+
 
 def rank_saliences(saliences):
     sal = np.asarray(saliences, float)
@@ -46,6 +49,42 @@ def probabilities_to_chroma(probabilities, threshold=0.3):
     for i, midi in enumerate(range(38, 89)):
         sal[:, midi % 12] += weights[:, i]
     return sal / np.maximum(sal.sum(axis=1, keepdims=True), 1e-12)
+
+
+def rank_audio_saliences(sal, grid, frames, times, width):
+    """Rank pooled audio, using unpooled frames to verify power-chord dyads."""
+    scores, order, usable = rank_saliences(sal)
+    active = (sal > 0) & (sal >= 0.1 * sal.max(axis=1)[:, None])
+    dyads = np.flatnonzero(active.sum(axis=1) == 2)
+    if not len(dyads):
+        return scores, order, usable
+
+    present = probabilities_to_chroma(frames[:, 17:68]) > 0
+    stable_half_width = max(width, POWER_CHORD_MIN_S) / 2
+    for i in dyads:
+        root, fifth = np.flatnonzero(active[i])
+        if (root - fifth) % 12 == 7:
+            root, fifth = fifth, root
+        if (fifth - root) % 12 != 7:
+            continue
+        time = times[i]
+        start, end = time - stable_half_width, time + stable_half_width
+        if start < grid[0] or end > grid[-1]:
+            continue
+        first, last = np.searchsorted(grid, [start, end])
+        if first == last or not present[first:last, [root, fifth]].all():
+            continue
+        # A nearby third can complete an arpeggio even outside the local window.
+        first, last = np.searchsorted(grid, [time - ARPEGGIO_WINDOW_S / 2,
+                                             time + ARPEGGIO_WINDOW_S / 2])
+        if present[first:last, [(root + 3) % 12, (root + 4) % 12]].any():
+            continue
+        j = next(j for j, template in enumerate(TEMPLATES)
+                 if template['quality'] == '5' and template['root_pc'] == root)
+        scores[i, j] = (sal[i, root] + sal[i, fifth]) / sal[i].sum()
+        order[i] = np.argsort(-scores[i], kind='stable')
+        usable[i] = True
+    return scores, order, usable
 
 
 def pooled_chroma(frame_times, note_frames, query_times, width=0.0, method='max'):

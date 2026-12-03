@@ -5,7 +5,10 @@ Raw coverage scores and raw top-three predictions are never overwritten.
 """
 import copy
 import numpy as np
-from harmony_engine import NAMES, SUFFIX, TEMPLATES, rank_saliences, pooled_chroma
+from harmony_engine import (
+    ARPEGGIO_WINDOW_S, NAMES, SUFFIX, TEMPLATES, pooled_chroma,
+    rank_audio_saliences, rank_saliences,
+)
 
 CONFIG = dict(key_bonus_max=.02, progression_bonus_max=.025, bass_bonus_max=.05,
               maximum_raw_gap=.06, minimum_decision_margin=.025,
@@ -114,10 +117,10 @@ def enrich(grid, frames, times, width, raw, baseline_display, key=None, bass=Non
     bass=bass if bass is not None else bass_track(grid,frames,times)
     valid=(times-width/2>=grid[0])&(times+width/2<=grid[-1]);sal=np.zeros((len(times),12))
     sal[valid]=pooled_chroma(grid,frames,times[valid],width)
-    scores,order,usable=rank_saliences(sal);result=[]
+    scores,order,_=rank_audio_saliences(sal,grid,frames,times,width);result=[]
 
     # Wider accumulation window (0.8s) for arpeggio and sustained fingerpicking context
-    wide_width=min(.8,max(width,.8))
+    wide_width=ARPEGGIO_WINDOW_S
     valid_wide=(times-wide_width/2>=grid[0])&(times+wide_width/2<=grid[-1]);sal_wide=np.zeros((len(times),12))
     if valid_wide.any():sal_wide[valid_wide]=pooled_chroma(grid,frames,times[valid_wide],wide_width)
     scores_w,order_w,usable_w=rank_saliences(sal_wide)
